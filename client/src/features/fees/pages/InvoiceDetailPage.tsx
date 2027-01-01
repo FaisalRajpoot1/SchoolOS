@@ -74,6 +74,8 @@ export function InvoiceDetailPage() {
     }
   };
 
+  const showError = { onError: (err: unknown) => toast.error(getApiErrorMessage(err)) };
+
   if (invoice.isLoading) return <p className="text-sm text-slate-500">Loading…</p>;
   if (invoice.isError || !invoice.data)
     return <p className="text-sm text-red-600">{getApiErrorMessage(invoice.error)}</p>;
@@ -103,7 +105,11 @@ export function InvoiceDetailPage() {
             Download PDF
           </Button>
           {!isCancelled && (
-            <Button variant="secondary" onClick={() => cancelInvoice.mutate()} isLoading={cancelInvoice.isPending}>
+            <Button
+              variant="secondary"
+              onClick={() => cancelInvoice.mutate(undefined, showError)}
+              isLoading={cancelInvoice.isPending}
+            >
               Cancel invoice
             </Button>
           )}
@@ -193,7 +199,7 @@ export function InvoiceDetailPage() {
                   <Button
                     variant="ghost"
                     isLoading={voidPayment.isPending && voidPayment.variables === p.id}
-                    onClick={() => voidPayment.mutate(p.id)}
+                    onClick={() => voidPayment.mutate(p.id, showError)}
                   >
                     Void
                   </Button>

@@ -56,7 +56,7 @@ api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const original = error.config as (RetriableConfig & InternalAxiosRequestConfig) | undefined;
-    const isAuthCall = original?.url?.includes('/auth/refresh') || original?.url?.includes('/auth/login');
+    const isAuthCall = /\/auth\/(refresh|login|platform\/login)$/.test(original?.url ?? '');
 
     if (error.response?.status === 401 && original && !original._retry && !isAuthCall) {
       original._retry = true;
