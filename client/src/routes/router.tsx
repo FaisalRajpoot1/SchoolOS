@@ -73,6 +73,7 @@ import { MedicalPage } from '@/features/medical/pages/MedicalPage';
 import { NotificationsPage } from '@/features/notifications/pages/NotificationsPage';
 import { DocumentsPage } from '@/features/documents/pages/DocumentsPage';
 import { MessagesPage } from '@/features/messages/pages/MessagesPage';
+import { MeetingsPage } from '@/features/meetings/pages/MeetingsPage';
 import { GradeSchemePage } from '@/features/exams/pages/GradeSchemePage';
 import { ForgotPasswordPage } from '@/pages/ForgotPasswordPage';
 import { ResetPasswordPage } from '@/pages/ResetPasswordPage';
@@ -111,6 +112,7 @@ export const router = createBrowserRouter([
             children: [
               { path: '/messages', element: <MessagesPage /> },
               { path: '/messages/:id', element: <MessagesPage /> },
+              { path: '/meetings', element: <MeetingsPage /> },
             ],
           },
           {
