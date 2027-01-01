@@ -11,7 +11,7 @@ Monorepo with two independently deployable applications:
 | `client/`   | React, TypeScript, Vite, Tailwind CSS, Redux Toolkit, React Query     | Vercel        |
 | `server/`   | Node.js, Express, TypeScript, Prisma, PostgreSQL                      | Render/Railway |
 
-Both follow a **feature-first** architecture (see `MASTER_PROJECT_GUIDE.md`).
+Both follow a **feature-first** architecture.
 
 ## Structure
 
@@ -32,7 +32,7 @@ SchoolOS/
 │       ├── middlewares/
 │       ├── services/   # email, storage, payments
 │       └── ...
-└── docs/            # PRD, SRS, architecture, API, ER diagram
+└── docs/            # API reference
 ```
 
 ## Getting Started
@@ -100,4 +100,4 @@ client, on every push and pull request to `main`.
 
 ## Documentation
 
-See [`MASTER_PROJECT_GUIDE.md`](MASTER_PROJECT_GUIDE.md) for engineering standards and [`reqs.md`](reqs.md) for the full feature/module breakdown.
+See [`docs/API.md`](docs/API.md) for the endpoint reference.

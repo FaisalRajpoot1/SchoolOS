@@ -49,6 +49,15 @@ Thumbs.db
 .claude/settings.local.json
 .claude/settings.json
 
+# ---------- Planning files (kept on this computer only) ----------
+/plan/
+/plans/
+/CLAUDE.md
+/MASTER_PROJECT_GUIDE.md
+/reqs.md
+/docs/ARCHITECTURE.md
+/docs/IMPROVEMENTS.md
+
 # ---------- Misc ----------
 *.tsbuildinfo
 .cache/
