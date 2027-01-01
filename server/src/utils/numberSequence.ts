@@ -39,12 +39,18 @@ const isTaken = async (db: Db, schoolId: string, kind: SequenceKind, value: numb
   return rows.length > 0;
 };
 
-const highestInUse = async (db: Db, schoolId: string, kind: SequenceKind): Promise<number> => {
+/** The first number after `value` that no record in the school uses. */
+const nextFree = async (db: Db, schoolId: string, kind: SequenceKind, value: number): Promise<number> => {
   const { prefix, table, column } = SEQUENCES[kind];
-  const rows = await db.$queryRaw<{ highest: number }[]>`
-    SELECT MAX(SUBSTRING(${column} FROM '[0-9]+$')::int) AS highest FROM ${table}
-    WHERE "schoolId" = ${schoolId} AND ${column} ~ ${`^${prefix}-[0-9]{1,9}$`}`;
-  return rows[0]!.highest;
+  const rows = await db.$queryRaw<{ free: number }[]>`
+    WITH used AS (
+      SELECT SUBSTRING(${column} FROM '[0-9]+$')::int AS n FROM ${table}
+      WHERE "schoolId" = ${schoolId} AND ${column} ~ ${`^${prefix}-[0-9]{1,9}$`}
+    )
+    SELECT MIN(start.n) + 1 AS free
+    FROM (SELECT ${value}::int AS n UNION SELECT n FROM used WHERE n > ${value}::int) AS start
+    WHERE NOT EXISTS (SELECT 1 FROM used WHERE used.n = start.n + 1)`;
+  return rows[0]!.free;
 };
 
 /**
@@ -54,7 +60,7 @@ const highestInUse = async (db: Db, schoolId: string, kind: SequenceKind): Promi
 export const nextNumber = async (db: Db, schoolId: string, kind: SequenceKind): Promise<string> => {
   let value = await advance(db, schoolId, kind, 0);
   if (await isTaken(db, schoolId, kind, value)) {
-    value = await advance(db, schoolId, kind, await highestInUse(db, schoolId, kind));
+    value = await advance(db, schoolId, kind, (await nextFree(db, schoolId, kind, value)) - 1);
   }
   return format(kind, value);
 };
@@ -68,7 +74,7 @@ export const previewNumbers = async (db: Db, schoolId: string, kind: SequenceKin
   return async (): Promise<string> => {
     value += 1;
     if (await isTaken(db, schoolId, kind, value)) {
-      value = (await highestInUse(db, schoolId, kind)) + 1;
+      value = await nextFree(db, schoolId, kind, value);
     }
     return format(kind, value);
   };

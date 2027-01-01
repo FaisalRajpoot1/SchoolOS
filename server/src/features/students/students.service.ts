@@ -170,17 +170,32 @@ export const studentsService = {
   },
 
   async remove(schoolId: string, id: string): Promise<void> {
-    const student = await prisma.student.findFirst({
-      where: { id, schoolId },
-      select: { _count: studentHistoryCount, medicalProfile: { select: { id: true } } },
+    await prisma.$transaction(async (tx) => {
+      // The lock stops new records from being added between the check and the delete.
+      await tx.$queryRaw`
+        SELECT 1 FROM "students" WHERE id = ${id} AND "schoolId" = ${schoolId} FOR UPDATE`;
+      const student = await tx.student.findFirst({
+        where: { id, schoolId },
+        select: {
+          _count: studentHistoryCount,
+          medicalProfile: { select: { id: true } },
+          hostelAllocation: { select: { id: true } },
+          transportAllocation: { select: { id: true } },
+        },
+      });
+      if (!student) throw ApiError.notFound('Student not found');
+
+      const { _count, ...singleRecords } = student;
+      const hasRecords =
+        Object.values(_count).some((count) => count > 0) ||
+        Object.values(singleRecords).some((record) => record !== null);
+      if (hasRecords) {
+        throw ApiError.conflict(
+          'This student has school records, so they cannot be deleted. Change their status to Inactive, Transferred or Graduated instead.',
+        );
+      }
+      await tx.student.delete({ where: { id } });
     });
-    if (!student) throw ApiError.notFound('Student not found');
-    if (student.medicalProfile || Object.values(student._count).some((count) => count > 0)) {
-      throw ApiError.conflict(
-        'This student has school records, so they cannot be deleted. Change their status to Inactive, Transferred or Graduated instead.',
-      );
-    }
-    await prisma.student.delete({ where: { id } });
   },
 
   // ---- Guardians ----

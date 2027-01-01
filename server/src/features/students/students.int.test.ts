@@ -48,6 +48,22 @@ describe('removing a student', () => {
     expect((await api.delete(`/students/${student.id}`, { as: admin })).status).toBe(409);
   });
 
+  it('refuses when the student has a hostel bed', async () => {
+    const student = await createStudent(school.id);
+    const hostel = await prisma.hostel.create({
+      data: { schoolId: school.id, name: 'Boys', rooms: { create: { roomNumber: '1', capacity: 2 } } },
+      include: { rooms: true },
+    });
+    await prisma.hostelAllocation.create({
+      data: {
+        schoolId: school.id,
+        roomId: hostel.rooms[0]!.id,
+        studentId: student.id,
+      },
+    });
+    expect((await api.delete(`/students/${student.id}`, { as: admin })).status).toBe(409);
+  });
+
   it('still removes a student who was added by mistake', async () => {
     const student = await createStudent(school.id);
     expect((await api.delete(`/students/${student.id}`, { as: admin })).status).toBe(204);
@@ -68,6 +84,18 @@ describe('automatic numbers', () => {
     await admit('ADM-00001');
     await admit('ADM-00002');
     expect((await admit()).body.data.student.admissionNo).toBe('ADM-00003');
+  });
+
+  it('steps to the next free number, in the preview as well as the real import', async () => {
+    await admit('ADM-00001');
+    await admit('ADM-00900');
+    const rows = [{ firstName: 'A', lastName: 'One' }, { firstName: 'B', lastName: 'Two' }];
+    const run = async (dryRun: boolean) =>
+      (await api.post('/students/bulk-import', { as: admin, body: { rows, dryRun } })).body.data.results.map(
+        (r: { admissionNo: string }) => r.admissionNo,
+      );
+    expect(await run(true)).toEqual(['ADM-00002', 'ADM-00003']);
+    expect(await run(false)).toEqual(['ADM-00002', 'ADM-00003']);
   });
 
   it('numbers each school separately', async () => {

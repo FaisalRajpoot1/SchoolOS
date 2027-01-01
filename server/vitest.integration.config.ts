@@ -23,6 +23,7 @@ export default defineConfig({
       DATABASE_URL,
       NODE_ENV: 'test',
       LOG_LEVEL: 'fatal',
+      RETURN_RESET_TOKEN: 'true',
       JWT_ACCESS_SECRET: 'integration-test-access',
       JWT_REFRESH_SECRET: 'integration-test-refresh',
     },

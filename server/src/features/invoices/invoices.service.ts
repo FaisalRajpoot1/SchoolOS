@@ -226,8 +226,15 @@ export const invoicesService = {
   },
 
   async cancel(schoolId: string, id: string) {
-    await this.getById(schoolId, id);
-    await prisma.invoice.update({ where: { id }, data: { status: 'CANCELLED' } });
+    await prisma.$transaction(async (tx) => {
+      await lockInvoice(tx, schoolId, id);
+      const payments = await tx.payment.count({ where: { invoiceId: id, voidedAt: null } });
+      // Reports leave out cancelled invoices, so the money would vanish from the totals.
+      if (payments > 0) {
+        throw ApiError.conflict('This invoice has payments. Void them before you cancel it.');
+      }
+      await tx.invoice.update({ where: { id }, data: { status: 'CANCELLED' } });
+    });
     return this.getById(schoolId, id);
   },
 

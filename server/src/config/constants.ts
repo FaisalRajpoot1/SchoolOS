@@ -22,5 +22,11 @@ export const API_LIMIT_PER_ADDRESS = 3000;
 /** Login or reset attempts per window on one account. */
 export const CREDENTIAL_LIMIT_PER_ACCOUNT = 20;
 
-/** Failed logins or reset requests per window from one address. */
-export const CREDENTIAL_LIMIT_PER_ADDRESS = 100;
+/**
+ * Failed logins per window from one address. Kept high because everyone in a
+ * school shares it; CREDENTIAL_LIMIT_PER_ACCOUNT is what stops guessing.
+ */
+export const FAILED_LOGIN_LIMIT_PER_ADDRESS = 500;
+
+/** Password-reset requests per window from one address. */
+export const PASSWORD_RESET_LIMIT_PER_ADDRESS = 100;

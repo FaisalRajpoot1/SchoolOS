@@ -4,7 +4,8 @@ import {
   API_LIMIT_PER_ADDRESS,
   API_LIMIT_PER_USER,
   CREDENTIAL_LIMIT_PER_ACCOUNT,
-  CREDENTIAL_LIMIT_PER_ADDRESS,
+  FAILED_LOGIN_LIMIT_PER_ADDRESS,
+  PASSWORD_RESET_LIMIT_PER_ADDRESS,
   RATE_LIMIT_WINDOW_MS,
 } from '@/config/constants';
 import { readAccessToken } from './auth.middleware';
@@ -37,13 +38,13 @@ export const apiLimiter = (): RequestHandler =>
 export const failedLoginAddressLimiter = (): RequestHandler =>
   limiter({
     keyGenerator: addressKey,
-    limit: CREDENTIAL_LIMIT_PER_ADDRESS,
+    limit: FAILED_LOGIN_LIMIT_PER_ADDRESS,
     skipSuccessfulRequests: true,
   });
 
 /** Password-reset requests from one address. These always succeed, so all are counted. */
 export const passwordResetAddressLimiter = (): RequestHandler =>
-  limiter({ keyGenerator: addressKey, limit: CREDENTIAL_LIMIT_PER_ADDRESS });
+  limiter({ keyGenerator: addressKey, limit: PASSWORD_RESET_LIMIT_PER_ADDRESS });
 
 /** Attempts on one account from anywhere. Must run after the body is validated. */
 export const accountLimiter = (): RequestHandler =>

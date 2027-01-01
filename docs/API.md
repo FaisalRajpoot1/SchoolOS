@@ -27,7 +27,7 @@ token is an httpOnly cookie set by the server.
 | POST   | `/auth/refresh`  | cookie | Rotate refresh token, issue access token |
 | POST   | `/auth/logout`   | cookie | Revoke refresh token                     |
 | GET    | `/auth/me`       | Bearer | Current user profile                     |
-| POST   | `/auth/forgot-password` | —      | Request a reset token (email + `schoolCode`; no enumeration; returns the token in non-prod) |
+| POST   | `/auth/forgot-password` | —      | Request a reset token (email + `schoolCode`; no enumeration; returns the token only when `RETURN_RESET_TOKEN=true`, for local development) |
 | POST   | `/auth/platform/forgot-password` | — | Same, for a `SUPER_ADMIN` (email only) |
 | POST   | `/auth/reset-password`  | —      | Consume a reset token, set a new password, revoke all sessions |
 | POST   | `/auth/change-password` | Bearer | Change password (keeps current session, revokes others) |
@@ -223,7 +223,7 @@ Invoices & payments (amounts are whole units of the school's currency; line-item
 | GET    | `/invoices/:id`                     | Invoice detail (items, payments, `totals: {total,paid,balance}`) |
 | GET    | `/invoices/:id/pdf`                 | Download the invoice / fee statement as a PDF                |
 | PATCH  | `/invoices/:id`                     | Update title/dueDate/notes                                   |
-| POST   | `/invoices/:id/cancel`              | Cancel an invoice                                            |
+| POST   | `/invoices/:id/cancel`              | Cancel an invoice. `409` while it holds payments; void them first |
 | POST   | `/invoices/:id/payments`            | Record a payment (recomputes status PENDING/PARTIAL/PAID)    |
 | DELETE | `/invoices/:id/payments/:paymentId` | Void a payment: kept on record with `voidedAt`, no longer counted |
 | GET    | `/invoices/:id/installments`        | Installment plan + each installment's derived status (payments allocated in `seq` order) |

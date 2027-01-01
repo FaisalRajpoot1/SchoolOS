@@ -9,6 +9,15 @@ vi.mock('@/utils/password', async (original) => ({
   verifyPassword: (password: string) => Promise.resolve(password === PASSWORD),
 }));
 
+// Small limits, so each test can reach them with a few requests.
+const USER_LIMIT = 10;
+const ADDRESS_FAILURE_LIMIT = 40;
+vi.mock('@/config/constants', async (original) => ({
+  ...(await original<typeof import('@/config/constants')>()),
+  API_LIMIT_PER_USER: 10,
+  FAILED_LOGIN_LIMIT_PER_ADDRESS: 40,
+}));
+
 let api: Api;
 let school: School;
 let admin: User;
@@ -29,7 +38,7 @@ const login = (user: User, ip: string, password = PASSWORD) =>
 describe('rate limits', () => {
   it('lets many people in one school sign in from the same address', async () => {
     const users = await Promise.all(
-      Array.from({ length: 30 }, () => createUser(school.id, UserRole.TEACHER)),
+      Array.from({ length: ADDRESS_FAILURE_LIMIT + 5 }, () => createUser(school.id, UserRole.TEACHER)),
     );
     const results = [];
     for (const user of users) results.push((await login(user, '10.0.0.1')).status);
@@ -49,13 +58,13 @@ describe('rate limits', () => {
 
   it('still blocks one address that keeps guessing across many accounts', async () => {
     const statuses = [];
-    for (let i = 0; i < 101; i += 1) {
+    for (let i = 0; i <= ADDRESS_FAILURE_LIMIT; i += 1) {
       statuses.push(
         (await login({ ...admin, email: `guess-${i}@example.test` }, '10.2.0.1', 'x')).status,
       );
     }
-    expect(statuses[99]).toBe(401);
-    expect(statuses[100]).toBe(429);
+    expect(statuses[ADDRESS_FAILURE_LIMIT - 1]).toBe(401);
+    expect(statuses[ADDRESS_FAILURE_LIMIT]).toBe(429);
   });
 
   it('counts signed-in requests per user, not per address', async () => {
@@ -63,12 +72,9 @@ describe('rate limits', () => {
       createUser(school.id, UserRole.SCHOOL_ADMIN),
       createUser(school.id, UserRole.SCHOOL_ADMIN),
     ]);
-    const a = await Promise.all(
-      Array.from({ length: 200 }, () => api.get('/auth/me', { as: first, ip: '10.3.0.1' })),
-    );
-    const b = await Promise.all(
-      Array.from({ length: 200 }, () => api.get('/auth/me', { as: second, ip: '10.3.0.1' })),
-    );
-    expect([...a, ...b].filter((r) => r.status === 429)).toHaveLength(0);
+    const callAs = (user: User) => api.get('/auth/me', { as: user, ip: '10.3.0.1' });
+    for (let i = 0; i < USER_LIMIT; i += 1) expect((await callAs(first)).status).toBe(200);
+    expect((await callAs(first)).status).toBe(429);
+    expect((await callAs(second)).status).toBe(200);
   });
 });

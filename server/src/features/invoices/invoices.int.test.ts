@@ -40,7 +40,7 @@ describe('payments', () => {
 
   it('keeps a removed payment on record as voided and stops counting it everywhere', async () => {
     const { id } = (await createInvoice(1000)).body.data.invoice;
-    const paymentId = (await pay(id, 400)).body.data.invoice.payments[0].id;
+    const paymentId = (await pay(id, 1000)).body.data.invoice.payments[0].id;
 
     const removed = await api.delete(`/invoices/${id}/payments/${paymentId}`, { as: accountant });
     expect(removed.status).toBe(200);
@@ -50,20 +50,48 @@ describe('payments', () => {
     });
 
     const row = await prisma.payment.findUnique({ where: { id: paymentId } });
-    expect(row).toMatchObject({ amount: 400, voidedById: accountant.id });
+    expect(row).toMatchObject({ amount: 1000, voidedById: accountant.id });
     expect(row?.voidedAt).toBeInstanceOf(Date);
 
     const admin = await createUser(school.id, UserRole.SCHOOL_ADMIN);
-    const [list, dashboard, report] = await Promise.all([
+    const [list, dashboard, report, insights] = await Promise.all([
+
       api.get('/invoices', { as: accountant }),
       api.get('/dashboard/accountant', { as: accountant }),
       api.get('/reports/finance', { as: admin }),
+      api.get('/ai/insights', { as: admin }),
     ]);
     expect(list.body.data[0].totals.paid).toBe(0);
     expect(dashboard.body.data.finance).toMatchObject({ collected: 0, outstanding: 1000, collectedThisMonth: 0 });
     expect(dashboard.body.data.recentPayments).toEqual([]);
     expect(report.body.data).toMatchObject({ collected: 0, outstanding: 1000 });
     expect(report.body.data.topDefaulters[0].balance).toBe(1000);
+    expect(insights.body.data.summary.feeRisk).toBe(1);
+  });
+
+  it('refuses to cancel an invoice that still holds money, so income never disappears', async () => {
+    const { id } = (await createInvoice(1000)).body.data.invoice;
+    const paymentId = (await pay(id, 400)).body.data.invoice.payments[0].id;
+    const cancel = () => api.post(`/invoices/${id}/cancel`, { as: accountant });
+
+    expect((await cancel()).status).toBe(409);
+    await api.delete(`/invoices/${id}/payments/${paymentId}`, { as: accountant });
+    expect((await cancel()).body.data.invoice.status).toBe('CANCELLED');
+  });
+
+  it('never adds a late fee to an invoice that is being paid off at the same moment', async () => {
+    for (let round = 0; round < 5; round += 1) {
+      const { id } = (await createInvoice(1000)).body.data.invoice;
+      await prisma.invoice.update({ where: { id }, data: { dueDate: new Date('2026-01-01') } });
+      const [payment] = await Promise.all([
+        pay(id, 1000),
+        api.post('/invoices/apply-late-fees', { as: accountant, body: { amount: 50 } }),
+      ]);
+      expect(payment.status).toBe(201);
+      const { status, totals } = (await api.get(`/invoices/${id}`, { as: accountant })).body.data.invoice;
+      expect(totals.paid).toBe(1000);
+      expect(status).toBe(totals.balance === 0 ? 'PAID' : 'PARTIAL');
+    }
   });
 
   it('cannot void the same payment twice', async () => {

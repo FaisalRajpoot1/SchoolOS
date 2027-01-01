@@ -25,7 +25,8 @@ const ensureUniqueSlug = async (base: string): Promise<string> => {
   while (suffix < 1000) {
     const existing = await prisma.school.findUnique({ where: { slug: candidate } });
     if (!existing) return candidate;
-    candidate = `${root}-${suffix}`;
+    // Keep the result within the 60 characters a school code may have.
+    candidate = `${root.slice(0, 56)}-${suffix}`;
     suffix += 1;
   }
   throw ApiError.conflict('Unable to generate a unique slug');

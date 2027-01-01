@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { UserRole, type School, type User } from '@prisma/client';
+import { env } from '@/config/env';
 import { prisma } from '@/db/prisma';
 import { PASSWORD, createSchool, createUser, startApi, type Api } from '@/test/harness';
 
@@ -58,6 +59,41 @@ describe('school login', () => {
 
     await prisma.school.update({ where: { id: offSchool.id }, data: { isActive: true } });
     expect((await api.post('/auth/refresh', { cookie: session.cookie })).status).toBe(200);
+  });
+});
+
+describe('school codes', () => {
+  it('stay short enough to sign in with when two schools have the same long name', async () => {
+    const owner = await createUser(null, UserRole.SUPER_ADMIN);
+    const name = `${crypto.randomUUID()}-${'x'.repeat(40)}`;
+    for (let i = 0; i < 2; i += 1) {
+      const email = `head-${i}@long.test`;
+      const created = await api.post('/schools', {
+        as: owner,
+        body: { name, admin: { email, password: PASSWORD, firstName: 'Head', lastName: 'Teacher' } },
+      });
+      expect(created.status).toBe(201);
+      const saved = await prisma.school.findFirstOrThrow({
+        where: { name: name.trim() === name ? name : { startsWith: name.trim() }, users: { some: { email } } },
+      });
+      const res = await api.post('/auth/login', {
+        body: { schoolCode: saved.slug, email, password: PASSWORD },
+      });
+      expect(res.status).toBe(200);
+    }
+  });
+});
+
+describe('password reset token', () => {
+  it('is never sent back in the response unless a developer switched that on', async () => {
+    const before = env.RETURN_RESET_TOKEN;
+    env.RETURN_RESET_TOKEN = false;
+    const res = await api.post('/auth/forgot-password', {
+      body: { schoolCode: school.slug, email: admin.email },
+    });
+    env.RETURN_RESET_TOKEN = before;
+    expect(res.status).toBe(200);
+    expect(res.body.data).toBeUndefined();
   });
 });
 

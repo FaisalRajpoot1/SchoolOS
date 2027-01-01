@@ -3,8 +3,10 @@ import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
 import { pino } from 'pino';
 import { pinoHttp } from 'pino-http';
-import { expect, it } from 'vitest';
-import { redact } from './logRedaction';
+import { expect, it, vi } from 'vitest';
+import { loggerOptions } from './logger';
+
+vi.mock('@/config/env', () => ({ env: { LOG_LEVEL: 'info' }, isProduction: true }));
 
 it('never writes session tokens to the request log', async () => {
   let log = '';
@@ -14,7 +16,7 @@ it('never writes session tokens to the request log', async () => {
       done();
     },
   });
-  const logRequests = pinoHttp({ logger: pino({ redact }, stream) });
+  const logRequests = pinoHttp({ logger: pino(loggerOptions, stream) });
   const server = createServer((req, res) => {
     logRequests(req, res);
     res.setHeader('Set-Cookie', 'schoolos_rt=new-refresh-token');
