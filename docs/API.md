@@ -592,6 +592,20 @@ Direct threaded conversations between a parent and a teacher, optionally about a
 | GET    | `/messages/threads/:id`          | A thread + its messages (participant only); marks incoming messages read |
 | POST   | `/messages/threads/:id/messages` | Post a message to a thread (participant only)                            |
 
+## Meetings — Module N6 (parent-teacher booking, tenant-scoped)
+
+Parent-teacher meeting slots. A teacher opens slots; a parent whose child that teacher teaches books one (optionally naming the child). Booking is an atomic claim (`OPEN → BOOKED` in a single `updateMany`), so two parents can't win the same slot; cancelling a booking reopens the slot. Cancels/bookings fan a best-effort in-app notification to the other party.
+
+| Method | Path                          | Role      | Description                                                        |
+| ------ | ----------------------------- | --------- | ----------------------------------------------------------------- |
+| POST   | `/meetings/slots`             | `TEACHER` | Open a slot (`startsAt`, `durationMinutes`, `note?`; must be future) |
+| GET    | `/meetings/slots`             | `TEACHER` | The teacher's own slots (open/booked/cancelled)                    |
+| DELETE | `/meetings/slots/:id`         | `TEACHER` | Cancel one of the teacher's slots (notifies the booking parent)    |
+| GET    | `/meetings/available`         | `PARENT`  | Open future slots offered by the parent's children's teachers      |
+| GET    | `/meetings/bookings`          | `PARENT`  | The parent's booked meetings                                       |
+| POST   | `/meetings/slots/:id/book`    | `PARENT`  | Book an open slot (`studentId?` must be the parent's child, `note?`) |
+| POST   | `/meetings/slots/:id/cancel`  | `PARENT`  | Cancel the parent's own booking (reopens the slot)                 |
+
 ## Photos & Branding — Module N4b (role `SCHOOL_ADMIN`, tenant-scoped)
 
 Student profile photos and a school logo, stored via the same file-storage backend as documents. Uploads are `multipart/form-data` (field `file`), image-only (PNG/JPG/WEBP/GIF — **SVG excluded**), with server-generated keys and a MIME derived from the validated extension. Images are served **inline** with `Content-Type` from the stored extension; because auth is bearer-token (not cookie) based, a direct browser navigation without the token returns 401, so images cannot be embedded cross-site with the user's credentials.

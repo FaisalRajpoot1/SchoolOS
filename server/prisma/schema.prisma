@@ -190,6 +190,7 @@ model School {
   invoices              Invoice[]
   invoiceInstallments   InvoiceInstallment[]
   messageThreads        MessageThread[]
+  meetingSlots          MeetingSlot[]
   payments              Payment[]
   exams                 Exam[]
   homeworks             Homework[]
@@ -407,6 +408,7 @@ model Student {
   infirmaryVisits       InfirmaryVisit[]
   documents             Document[]
   messageThreads        MessageThread[]
+  meetingSlots          MeetingSlot[]
 
   @@unique([schoolId, admissionNo])
   @@index([schoolId])
@@ -1674,6 +1676,8 @@ model User {
   threadsAsParent     MessageThread[]      @relation("ThreadParent")
   threadsAsTeacher    MessageThread[]      @relation("ThreadTeacher")
   messagesSent        Message[]            @relation("MessageSender")
+  meetingSlotsHosted  MeetingSlot[]        @relation("MeetingTeacher")
+  meetingBookings     MeetingSlot[]        @relation("MeetingParent")
 
   // Email is unique within a tenant.
   @@unique([schoolId, email])
@@ -1725,6 +1729,41 @@ model Message {
 
   @@index([threadId])
   @@map("messages")
+}
+
+enum MeetingSlotStatus {
+  OPEN
+  BOOKED
+  CANCELLED
+}
+
+/// A parent-teacher meeting slot. A teacher opens a slot; a parent books it
+/// (optionally naming the child it concerns). Cancelling a booking reopens it.
+model MeetingSlot {
+  id              String            @id @default(uuid())
+  startsAt        DateTime
+  durationMinutes Int               @default(15)
+  status          MeetingSlotStatus @default(OPEN)
+  note            String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  schoolId String
+  school   School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  teacherUserId String
+  teacherUser   User @relation("MeetingTeacher", fields: [teacherUserId], references: [id], onDelete: Cascade)
+
+  bookedByParentUserId String?
+  bookedByParent       User? @relation("MeetingParent", fields: [bookedByParentUserId], references: [id], onDelete: SetNull)
+
+  studentId String?
+  student   Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId])
+  @@index([teacherUserId])
+  @@index([bookedByParentUserId])
+  @@map("meeting_slots")
 }
 
 /// A single-use two-factor recovery code (SHA-256 hashed). Consumed by setting

@@ -38,6 +38,7 @@ import { medicalRoutes } from '@/features/medical/medical.routes';
 import { notificationRoutes } from '@/features/notifications/notifications.routes';
 import { documentRoutes } from '@/features/documents/documents.routes';
 import { messageRoutes } from '@/features/messages/messages.routes';
+import { meetingRoutes } from '@/features/meetings/meetings.routes';
 
 /**
  * Aggregates all feature routers under the API prefix.
@@ -86,6 +87,7 @@ router.use('/medical', medicalRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/documents', documentRoutes);
 router.use('/messages', messageRoutes);
+router.use('/meetings', meetingRoutes);
 // ...future feature routers
 
 export const apiRouter = router;
