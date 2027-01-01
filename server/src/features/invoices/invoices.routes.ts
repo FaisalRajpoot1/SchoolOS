@@ -52,9 +52,7 @@ router.delete(
   invoicesController.clearInstallments,
 );
 
-router.delete('/:id', validate({ params: invoiceIdParamSchema }), invoicesController.remove);
-
-// Payments (nested under an invoice).
+// Payments (nested under an invoice). DELETE reverses a payment; it is never erased.
 router.post(
   '/:id/payments',
   validate({ params: invoiceIdParamSchema, body: addPaymentSchema }),
@@ -63,7 +61,7 @@ router.post(
 router.delete(
   '/:id/payments/:paymentId',
   validate({ params: paymentIdParamSchema }),
-  invoicesController.removePayment,
+  invoicesController.voidPayment,
 );
 
 export const invoiceRoutes = router;

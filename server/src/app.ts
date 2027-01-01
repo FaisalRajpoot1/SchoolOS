@@ -4,11 +4,11 @@ import cors from 'cors';
 import compression from 'compression';
 import cookieParser from 'cookie-parser';
 import { pinoHttp } from 'pino-http';
-import rateLimit from 'express-rate-limit';
 
 import { env } from '@/config/env';
 import { logger } from '@/utils/logger';
 import { apiRouter } from '@/routes';
+import { apiLimiter } from '@/middlewares/rateLimit.middleware';
 import { errorHandler } from '@/middlewares/error.middleware';
 import { notFoundHandler } from '@/middlewares/notFound.middleware';
 
@@ -36,15 +36,7 @@ export const createApp = (): Application => {
   app.use(cookieParser());
   app.use(pinoHttp({ logger }));
 
-  // Global rate limiting.
-  app.use(
-    rateLimit({
-      windowMs: 15 * 60 * 1000,
-      limit: 300,
-      standardHeaders: 'draft-7',
-      legacyHeaders: false,
-    }),
-  );
+  app.use(apiLimiter());
 
   // API routes.
   app.use(env.API_PREFIX, apiRouter);

@@ -1,12 +1,11 @@
-import { pino } from 'pino';
+import { pino, type LoggerOptions } from 'pino';
 import { env, isProduction } from '@/config/env';
+import { redact } from './logRedaction';
 
-/**
- * Structured application logger.
- * Pretty-prints in development, emits JSON in production for log aggregators.
- */
-export const logger = pino({
+/** Pretty-prints in development, emits JSON in production for log aggregators. */
+export const loggerOptions: LoggerOptions = {
   level: env.LOG_LEVEL,
+  redact,
   ...(isProduction
     ? {}
     : {
@@ -15,4 +14,7 @@ export const logger = pino({
           options: { colorize: true, translateTime: 'SYS:standard', ignore: 'pid,hostname' },
         },
       }),
-});
+};
+
+/** Structured application logger. */
+export const logger = pino(loggerOptions);

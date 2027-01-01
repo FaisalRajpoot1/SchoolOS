@@ -34,6 +34,13 @@ const envSchema = z.object({
   // locked for LOGIN_LOCKOUT_MINUTES.
   MAX_FAILED_LOGINS: z.coerce.number().int().positive().max(20).default(5),
   LOGIN_LOCKOUT_MINUTES: z.coerce.number().int().positive().max(1440).default(15),
+
+  // Local development only: "true" sends password-reset tokens back in the API
+  // response, so anyone who knows an email could take over that account.
+  RETURN_RESET_TOKEN: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
 });
 
 const parsed = envSchema.safeParse(process.env);

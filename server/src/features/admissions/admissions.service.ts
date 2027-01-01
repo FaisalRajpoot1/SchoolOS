@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/db/prisma';
 import { ApiError } from '@/utils/ApiError';
+import { nextNumber } from '@/utils/numberSequence';
 import {
   buildPaginationMeta,
   toPrismaPagination,
@@ -125,15 +126,6 @@ export const admissionsService = {
       throw ApiError.badRequest('A class is required when assigning a section');
     }
 
-    // Derive the next number from the current max (delete-safe, unlike count+1).
-    const last = await prisma.student.findFirst({
-      where: { schoolId, admissionNo: { startsWith: 'ADM-' } },
-      orderBy: { admissionNo: 'desc' },
-      select: { admissionNo: true },
-    });
-    const nextNum = last ? (Number.parseInt(last.admissionNo.slice(4), 10) || 0) + 1 : 1;
-    const admissionNo = `ADM-${String(nextNum).padStart(5, '0')}`;
-
     try {
       const student = await prisma.$transaction(async (tx) => {
         // Atomically claim the application; a concurrent convert that already
@@ -147,7 +139,7 @@ export const admissionsService = {
         const created = await tx.student.create({
           data: {
             schoolId,
-            admissionNo,
+            admissionNo: await nextNumber(tx, schoolId, 'STUDENT'),
             firstName: application.applicantFirstName,
             lastName: application.applicantLastName,
             gender: application.gender,

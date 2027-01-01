@@ -190,6 +190,7 @@ model School {
   invoices              Invoice[]
   invoiceInstallments   InvoiceInstallment[]
   messageThreads        MessageThread[]
+  meetingSlots          MeetingSlot[]
   payments              Payment[]
   exams                 Exam[]
   homeworks             Homework[]
@@ -224,11 +225,24 @@ model School {
   gradeBands            GradeBand[]
   attachments           Attachment[]
   taxSlabs              TaxSlab[]
+  numberSequences       NumberSequence[]
 
   @@map("schools")
 }
 
 /// An academic session for a school (e.g. "2025-2026"). Exactly one may be current.
+/// Last automatic number handed out per school and kind (INV-00001, ADM-00001, ...).
+model NumberSequence {
+  kind      String
+  lastValue Int
+
+  schoolId String
+  school   School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  @@id([schoolId, kind])
+  @@map("number_sequences")
+}
+
 model AcademicYear {
   id        String   @id @default(uuid())
   name      String
@@ -407,6 +421,7 @@ model Student {
   infirmaryVisits       InfirmaryVisit[]
   documents             Document[]
   messageThreads        MessageThread[]
+  meetingSlots          MeetingSlot[]
 
   @@unique([schoolId, admissionNo])
   @@index([schoolId])
@@ -562,7 +577,8 @@ model Invoice {
   school   School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
 
   studentId String
-  student   Student @relation(fields: [studentId], references: [id], onDelete: Cascade)
+  /// NoAction: a student with invoices must never be erased.
+  student   Student @relation(fields: [studentId], references: [id], onDelete: NoAction)
 
   items        InvoiceItem[]
   payments     Payment[]
@@ -629,10 +645,16 @@ model Payment {
   school   School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
 
   invoiceId String
-  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  /// NoAction: an invoice with payments must never be erased.
+  invoice   Invoice @relation(fields: [invoiceId], references: [id], onDelete: NoAction)
 
   recordedById String?
   recordedBy   User?   @relation("PaymentRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+
+  /// Set when a payment is reversed. Voided payments stay on record but count as zero.
+  voidedAt   DateTime?
+  voidedById String?
+  voidedBy   User?     @relation("PaymentVoider", fields: [voidedById], references: [id], onDelete: SetNull)
 
   @@index([invoiceId])
   @@index([schoolId])
@@ -1216,25 +1238,25 @@ model StockTransaction {
 
 /// A general staff/employee HR record. Tenant-scoped.
 model Employee {
-  id             String         @id @default(uuid())
-  employeeCode   String
-  firstName      String
-  lastName       String
-  email          String?
-  phone          String?
-  designation    String?
-  department     String?
-  employmentType EmploymentType @default(FULL_TIME)
-  joiningDate    DateTime       @default(now())
-  salary         Int?
-  status         StaffStatus    @default(ACTIVE)
+  id              String         @id @default(uuid())
+  employeeCode    String
+  firstName       String
+  lastName        String
+  email           String?
+  phone           String?
+  designation     String?
+  department      String?
+  employmentType  EmploymentType @default(FULL_TIME)
+  joiningDate     DateTime       @default(now())
+  salary          Int?
+  status          StaffStatus    @default(ACTIVE)
   // Bank details for salary transfer (optional).
-  bankName          String?
-  bankAccountName   String?
-  bankAccountNo     String?
-  bankRoutingNo     String?
-  createdAt      DateTime       @default(now())
-  updatedAt      DateTime       @updatedAt
+  bankName        String?
+  bankAccountName String?
+  bankAccountNo   String?
+  bankRoutingNo   String?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
   schoolId String
   school   School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
@@ -1661,6 +1683,7 @@ model User {
   student             Student?
   attendanceRecords   AttendanceRecord[]   @relation("AttendanceRecorder")
   paymentsRecorded    Payment[]            @relation("PaymentRecorder")
+  paymentsVoided      Payment[]            @relation("PaymentVoider")
   passwordResetTokens PasswordResetToken[]
   auditLogs           AuditLog[]
   announcements       Announcement[]       @relation("AnnouncementAuthor")
@@ -1674,6 +1697,8 @@ model User {
   threadsAsParent     MessageThread[]      @relation("ThreadParent")
   threadsAsTeacher    MessageThread[]      @relation("ThreadTeacher")
   messagesSent        Message[]            @relation("MessageSender")
+  meetingSlotsHosted  MeetingSlot[]        @relation("MeetingTeacher")
+  meetingBookings     MeetingSlot[]        @relation("MeetingParent")
 
   // Email is unique within a tenant.
   @@unique([schoolId, email])
@@ -1693,10 +1718,10 @@ model MessageThread {
   school   School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
 
   parentUserId String
-  parentUser   User @relation("ThreadParent", fields: [parentUserId], references: [id], onDelete: Cascade)
+  parentUser   User   @relation("ThreadParent", fields: [parentUserId], references: [id], onDelete: Cascade)
 
   teacherUserId String
-  teacherUser   User @relation("ThreadTeacher", fields: [teacherUserId], references: [id], onDelete: Cascade)
+  teacherUser   User   @relation("ThreadTeacher", fields: [teacherUserId], references: [id], onDelete: Cascade)
 
   studentId String?
   student   Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
@@ -1721,10 +1746,45 @@ model Message {
   thread   MessageThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
 
   senderId String
-  sender   User @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
+  sender   User   @relation("MessageSender", fields: [senderId], references: [id], onDelete: Cascade)
 
   @@index([threadId])
   @@map("messages")
+}
+
+enum MeetingSlotStatus {
+  OPEN
+  BOOKED
+  CANCELLED
+}
+
+/// A parent-teacher meeting slot. A teacher opens a slot; a parent books it
+/// (optionally naming the child it concerns). Cancelling a booking reopens it.
+model MeetingSlot {
+  id              String            @id @default(uuid())
+  startsAt        DateTime
+  durationMinutes Int               @default(15)
+  status          MeetingSlotStatus @default(OPEN)
+  note            String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+
+  schoolId String
+  school   School @relation(fields: [schoolId], references: [id], onDelete: Cascade)
+
+  teacherUserId String
+  teacherUser   User   @relation("MeetingTeacher", fields: [teacherUserId], references: [id], onDelete: Cascade)
+
+  bookedByParentUserId String?
+  bookedByParent       User?   @relation("MeetingParent", fields: [bookedByParentUserId], references: [id], onDelete: SetNull)
+
+  studentId String?
+  student   Student? @relation(fields: [studentId], references: [id], onDelete: SetNull)
+
+  @@index([schoolId])
+  @@index([teacherUserId])
+  @@index([bookedByParentUserId])
+  @@map("meeting_slots")
 }
 
 /// A single-use two-factor recovery code (SHA-256 hashed). Consumed by setting

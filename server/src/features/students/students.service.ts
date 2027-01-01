@@ -1,6 +1,7 @@
 import { type Guardian, Prisma, type Student, UserRole } from '@prisma/client';
 import { prisma } from '@/db/prisma';
 import { ApiError } from '@/utils/ApiError';
+import { nextNumber, previewNumbers } from '@/utils/numberSequence';
 import { hashPassword } from '@/utils/password';
 import {
   buildPaginationMeta,
@@ -47,16 +48,26 @@ const studentDetailInclude = {
   guardians: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
 } satisfies Prisma.StudentInclude;
 
-/** Generates the next sequential admission number for a school. */
-const nextAdmissionNo = async (schoolId: string): Promise<string> => {
-  const count = await prisma.student.count({ where: { schoolId } });
-  return `ADM-${String(count + 1).padStart(5, '0')}`;
-};
+/** Records that would be lost if the student were deleted. */
+const studentHistoryCount = {
+  select: {
+    invoices: true,
+    attendanceRecords: true,
+    marks: true,
+    homeworkSubmissions: true,
+    assignmentSubmissions: true,
+    bookIssues: true,
+    certificates: true,
+    behaviorRecords: true,
+    infirmaryVisits: true,
+    documents: true,
+  },
+} satisfies Prisma.StudentCountOutputTypeDefaultArgs;
 
 export const studentsService = {
   async create(schoolId: string, input: CreateStudentInput): Promise<Student> {
     await resolveEnrollment(schoolId, input.classId, input.sectionId);
-    const admissionNo = input.admissionNo ?? (await nextAdmissionNo(schoolId));
+    const admissionNo = input.admissionNo ?? (await nextNumber(prisma, schoolId, 'STUDENT'));
 
     try {
       return await prisma.student.create({
@@ -159,8 +170,32 @@ export const studentsService = {
   },
 
   async remove(schoolId: string, id: string): Promise<void> {
-    await this.getById(schoolId, id);
-    await prisma.student.delete({ where: { id } });
+    await prisma.$transaction(async (tx) => {
+      // The lock stops new records from being added between the check and the delete.
+      await tx.$queryRaw`
+        SELECT 1 FROM "students" WHERE id = ${id} AND "schoolId" = ${schoolId} FOR UPDATE`;
+      const student = await tx.student.findFirst({
+        where: { id, schoolId },
+        select: {
+          _count: studentHistoryCount,
+          medicalProfile: { select: { id: true } },
+          hostelAllocation: { select: { id: true } },
+          transportAllocation: { select: { id: true } },
+        },
+      });
+      if (!student) throw ApiError.notFound('Student not found');
+
+      const { _count, ...singleRecords } = student;
+      const hasRecords =
+        Object.values(_count).some((count) => count > 0) ||
+        Object.values(singleRecords).some((record) => record !== null);
+      if (hasRecords) {
+        throw ApiError.conflict(
+          'This student has school records, so they cannot be deleted. Change their status to Inactive, Transferred or Graduated instead.',
+        );
+      }
+      await tx.student.delete({ where: { id } });
+    });
   },
 
   // ---- Guardians ----
@@ -210,7 +245,9 @@ export const studentsService = {
       sectionsByClass.set(s.classId, inner);
     }
 
-    let running = await prisma.student.count({ where: { schoolId } });
+    const nextAdmissionNo = input.dryRun
+      ? await previewNumbers(prisma, schoolId, 'STUDENT')
+      : () => nextNumber(prisma, schoolId, 'STUDENT');
     // Explicit admission numbers in this batch are reserved so generated ones
     // don't collide with them.
     const reserved = new Set(
@@ -238,7 +275,7 @@ export const studentsService = {
         let admissionNo = row.admissionNo;
         if (!admissionNo) {
           do {
-            admissionNo = `ADM-${String(++running).padStart(5, '0')}`;
+            admissionNo = await nextAdmissionNo();
           } while (reserved.has(admissionNo));
         }
 

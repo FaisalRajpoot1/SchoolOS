@@ -1,6 +1,7 @@
 import { type InvoiceStatus, Prisma } from '@prisma/client';
 import { prisma } from '@/db/prisma';
 import { ApiError } from '@/utils/ApiError';
+import { nextNumber } from '@/utils/numberSequence';
 import {
   buildPaginationMeta,
   toPrismaPagination,
@@ -30,8 +31,8 @@ interface Totals {
 const sumItems = (items: { amount: number; quantity: number }[]): number =>
   items.reduce((acc, i) => acc + i.amount * i.quantity, 0);
 
-const sumPayments = (payments: { amount: number }[]): number =>
-  payments.reduce((acc, p) => acc + p.amount, 0);
+const sumPayments = (payments: { amount: number; voidedAt: Date | null }[]): number =>
+  payments.reduce((acc, p) => (p.voidedAt ? acc : acc + p.amount), 0);
 
 /** Net amount owed: subtotal less discount (floored at 0), plus any late fee. */
 const netTotal = (subtotal: number, discount: number, lateFee: number): number =>
@@ -66,7 +67,7 @@ const recomputeStatus = async (tx: Prisma.TransactionClient, invoiceId: string):
       discount: true,
       lateFee: true,
       items: { select: { amount: true, quantity: true } },
-      payments: { select: { amount: true } },
+      payments: { select: { amount: true, voidedAt: true } },
     },
   });
   if (!invoice) return;
@@ -78,9 +79,18 @@ const recomputeStatus = async (tx: Prisma.TransactionClient, invoiceId: string):
   }
 };
 
-const nextInvoiceNo = async (schoolId: string): Promise<string> => {
-  const count = await prisma.invoice.count({ where: { schoolId } });
-  return `INV-${String(count + 1).padStart(5, '0')}`;
+/**
+ * Locks an invoice until the transaction ends, so payments and reversals on it
+ * run one at a time and each one sees the real balance.
+ */
+const lockInvoice = async (
+  tx: Prisma.TransactionClient,
+  schoolId: string,
+  id: string,
+): Promise<void> => {
+  const rows = await tx.$queryRaw<unknown[]>`
+    SELECT 1 FROM "invoices" WHERE id = ${id} AND "schoolId" = ${schoolId} FOR UPDATE`;
+  if (rows.length === 0) throw ApiError.notFound('Invoice not found');
 };
 
 const withTotals = <
@@ -88,7 +98,7 @@ const withTotals = <
     discount: number;
     lateFee: number;
     items: { amount: number; quantity: number }[];
-    payments: { amount: number }[];
+    payments: { amount: number; voidedAt: Date | null }[];
   },
 >(
   invoice: T,
@@ -132,7 +142,7 @@ export const invoicesService = {
         data: {
           schoolId,
           studentId: input.studentId,
-          invoiceNo: await nextInvoiceNo(schoolId),
+          invoiceNo: await nextNumber(prisma, schoolId, 'INVOICE'),
           title: input.title,
           dueDate: input.dueDate ?? null,
           notes: input.notes ?? null,
@@ -194,7 +204,7 @@ export const invoicesService = {
         include: {
           student: { select: { id: true, firstName: true, lastName: true, admissionNo: true } },
           items: { select: { amount: true, quantity: true } },
-          payments: { select: { amount: true } },
+          payments: { select: { amount: true, voidedAt: true } },
         },
       }),
       prisma.invoice.count({ where }),
@@ -216,25 +226,33 @@ export const invoicesService = {
   },
 
   async cancel(schoolId: string, id: string) {
-    await this.getById(schoolId, id);
-    await prisma.invoice.update({ where: { id }, data: { status: 'CANCELLED' } });
+    await prisma.$transaction(async (tx) => {
+      await lockInvoice(tx, schoolId, id);
+      const payments = await tx.payment.count({ where: { invoiceId: id, voidedAt: null } });
+      // Reports leave out cancelled invoices, so the money would vanish from the totals.
+      if (payments > 0) {
+        throw ApiError.conflict('This invoice has payments. Void them before you cancel it.');
+      }
+      await tx.invoice.update({ where: { id }, data: { status: 'CANCELLED' } });
+    });
     return this.getById(schoolId, id);
   },
 
-  async remove(schoolId: string, id: string): Promise<void> {
-    await this.getById(schoolId, id);
-    await prisma.invoice.delete({ where: { id } });
-  },
-
   async addPayment(schoolId: string, recordedById: string, invoiceId: string, input: AddPaymentInput) {
-    const invoice = await this.getById(schoolId, invoiceId);
-    if (invoice.status === 'CANCELLED') {
-      throw ApiError.badRequest('Cannot record a payment on a cancelled invoice');
-    }
-    if (input.amount > invoice.totals.balance) {
-      throw ApiError.badRequest('Payment exceeds the outstanding balance');
-    }
     await prisma.$transaction(async (tx) => {
+      await lockInvoice(tx, schoolId, invoiceId);
+      const invoice = withTotals(
+        await tx.invoice.findUniqueOrThrow({
+          where: { id: invoiceId },
+          include: { items: true, payments: true },
+        }),
+      );
+      if (invoice.status === 'CANCELLED') {
+        throw ApiError.badRequest('Cannot record a payment on a cancelled invoice');
+      }
+      if (input.amount > invoice.totals.balance) {
+        throw ApiError.badRequest('Payment exceeds the outstanding balance');
+      }
       await tx.payment.create({
         data: {
           schoolId,
@@ -268,8 +286,6 @@ export const invoicesService = {
     const asOf = input.asOf ?? new Date();
     const cutoff = new Date(asOf.getTime() - input.graceDays * 24 * 60 * 60 * 1000);
 
-    // Select and charge inside one transaction so a concurrent payment can't slip
-    // between the candidate read and the update.
     const applied = await prisma.$transaction(async (tx) => {
       const candidates = await tx.invoice.findMany({
         where: {
@@ -283,8 +299,14 @@ export const invoicesService = {
       if (candidates.length === 0) return 0;
 
       const ids = candidates.map((c) => c.id);
-      await tx.invoice.updateMany({
-        where: { id: { in: ids }, schoolId },
+      // Repeat the conditions: an invoice paid since the read above is skipped.
+      const charged = await tx.invoice.updateMany({
+        where: {
+          id: { in: ids },
+          schoolId,
+          status: { in: ['PENDING', 'PARTIAL'] },
+          lateFee: 0,
+        },
         data: { lateFee: input.amount },
       });
       // A late fee only raises the balance, so status stays PENDING/PARTIAL;
@@ -292,17 +314,20 @@ export const invoicesService = {
       for (const id of ids) {
         await recomputeStatus(tx, id);
       }
-      return ids.length;
+      return charged.count;
     });
     return { applied, amount: input.amount };
   },
 
-  async removePayment(schoolId: string, invoiceId: string, paymentId: string) {
-    await this.getById(schoolId, invoiceId);
-    const payment = await prisma.payment.findFirst({ where: { id: paymentId, invoiceId } });
-    if (!payment) throw ApiError.notFound('Payment not found');
+  /** Reverses a payment. The record is kept for the books but no longer counts. */
+  async voidPayment(schoolId: string, voidedById: string, invoiceId: string, paymentId: string) {
     await prisma.$transaction(async (tx) => {
-      await tx.payment.delete({ where: { id: paymentId } });
+      await lockInvoice(tx, schoolId, invoiceId);
+      const voided = await tx.payment.updateMany({
+        where: { id: paymentId, invoiceId, schoolId, voidedAt: null },
+        data: { voidedAt: new Date(), voidedById },
+      });
+      if (voided.count === 0) throw ApiError.notFound('Payment not found');
       await recomputeStatus(tx, invoiceId);
     });
     return this.getById(schoolId, invoiceId);
@@ -390,7 +415,7 @@ export const invoicesService = {
         quantity: it.quantity,
         amount: it.amount,
       })),
-      payments: invoice.payments.map((p) => ({
+      payments: invoice.payments.filter((p) => !p.voidedAt).map((p) => ({
         paidAt: p.paidAt.toISOString().slice(0, 10),
         method: p.method,
         amount: p.amount,

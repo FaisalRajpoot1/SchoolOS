@@ -17,7 +17,8 @@ token is an httpOnly cookie set by the server.
 
 | Method | Path             | Auth   | Description                              |
 | ------ | ---------------- | ------ | ---------------------------------------- |
-| POST   | `/auth/login`    | —      | Login (email + password + schoolId, optional `totpCode`/`backupCode`). After `MAX_FAILED_LOGINS` (default 5) wrong passwords the account locks for `LOGIN_LOCKOUT_MINUTES` (default 15) → `429`. When 2FA is enabled, a correct password with no code returns `{ twoFactorRequired: true }` (no tokens) and the client resubmits with a code |
+| POST   | `/auth/login`    | —      | Login (email + password + `schoolCode`, the school's short code, optional `totpCode`/`backupCode`). After `MAX_FAILED_LOGINS` (default 5) wrong passwords the account locks for `LOGIN_LOCKOUT_MINUTES` (default 15) → `429`. When 2FA is enabled, a correct password with no code returns `{ twoFactorRequired: true }` (no tokens) and the client resubmits with a code |
+| POST   | `/auth/platform/login` | — | Login for a `SUPER_ADMIN`, who has no school (email + password, same 2FA flow) |
 | GET    | `/auth/2fa`      | Bearer | 2FA status (`enabled`, `backupCodesRemaining`) |
 | POST   | `/auth/2fa/setup` | Bearer | Begin TOTP setup → `{ secret, otpauthUrl, qrDataUrl }` (pending until enabled) |
 | POST   | `/auth/2fa/enable` | Bearer | Confirm setup with a `code`, enable 2FA → `{ backupCodes }` (shown once) |
@@ -26,7 +27,8 @@ token is an httpOnly cookie set by the server.
 | POST   | `/auth/refresh`  | cookie | Rotate refresh token, issue access token |
 | POST   | `/auth/logout`   | cookie | Revoke refresh token                     |
 | GET    | `/auth/me`       | Bearer | Current user profile                     |
-| POST   | `/auth/forgot-password` | —      | Request a reset token (no enumeration; returns the token in non-prod) |
+| POST   | `/auth/forgot-password` | —      | Request a reset token (email + `schoolCode`; no enumeration; returns the token only when `RETURN_RESET_TOKEN=true`, for local development) |
+| POST   | `/auth/platform/forgot-password` | — | Same, for a `SUPER_ADMIN` (email only) |
 | POST   | `/auth/reset-password`  | —      | Consume a reset token, set a new password, revoke all sessions |
 | POST   | `/auth/change-password` | Bearer | Change password (keeps current session, revokes others) |
 | GET    | `/auth/sessions` | Bearer | List active sessions (device/IP/last-used, current flagged) |
@@ -166,7 +168,7 @@ Classes, sections, and offered subjects:
 | GET    | `/students/:id`                   | Student detail (guardians + class/section)           |
 | PATCH  | `/students/:id`                   | Update profile / enrollment                          |
 | PATCH  | `/students/:id/status`            | Change status (ACTIVE/INACTIVE/GRADUATED/TRANSFERRED/ALUMNI) |
-| DELETE | `/students/:id`                   | Delete a student                                     |
+| DELETE | `/students/:id`                   | Delete a student added by mistake. `409` if they have any school records; change their status instead |
 | POST   | `/students/:id/guardians`         | Add a guardian                                       |
 | PATCH  | `/students/:id/guardians/:guardianId` | Update a guardian                                |
 | DELETE | `/students/:id/guardians/:guardianId` | Remove a guardian                                |
@@ -221,10 +223,9 @@ Invoices & payments (amounts are whole units of the school's currency; line-item
 | GET    | `/invoices/:id`                     | Invoice detail (items, payments, `totals: {total,paid,balance}`) |
 | GET    | `/invoices/:id/pdf`                 | Download the invoice / fee statement as a PDF                |
 | PATCH  | `/invoices/:id`                     | Update title/dueDate/notes                                   |
-| POST   | `/invoices/:id/cancel`              | Cancel an invoice                                            |
-| DELETE | `/invoices/:id`                     | Delete an invoice                                            |
+| POST   | `/invoices/:id/cancel`              | Cancel an invoice. `409` while it holds payments; void them first |
 | POST   | `/invoices/:id/payments`            | Record a payment (recomputes status PENDING/PARTIAL/PAID)    |
-| DELETE | `/invoices/:id/payments/:paymentId` | Remove a payment (recomputes status)                        |
+| DELETE | `/invoices/:id/payments/:paymentId` | Void a payment: kept on record with `voidedAt`, no longer counted |
 | GET    | `/invoices/:id/installments`        | Installment plan + each installment's derived status (payments allocated in `seq` order) |
 | PUT    | `/invoices/:id/installments`        | Replace the plan (amounts must sum to the net total; `seq` from submitted order) |
 | DELETE | `/invoices/:id/installments`        | Remove the installment plan                                 |
@@ -591,6 +592,20 @@ Direct threaded conversations between a parent and a teacher, optionally about a
 | POST   | `/messages/threads`              | Start a thread (`toUserId`, optional `studentId`, `subject`, `body`); counterparty must hold the opposite role |
 | GET    | `/messages/threads/:id`          | A thread + its messages (participant only); marks incoming messages read |
 | POST   | `/messages/threads/:id/messages` | Post a message to a thread (participant only)                            |
+
+## Meetings — Module N6 (parent-teacher booking, tenant-scoped)
+
+Parent-teacher meeting slots. A teacher opens slots; a parent whose child that teacher teaches books one (optionally naming the child). Booking is an atomic claim (`OPEN → BOOKED` in a single `updateMany`), so two parents can't win the same slot; cancelling a booking reopens the slot. Cancels/bookings fan a best-effort in-app notification to the other party.
+
+| Method | Path                          | Role      | Description                                                        |
+| ------ | ----------------------------- | --------- | ----------------------------------------------------------------- |
+| POST   | `/meetings/slots`             | `TEACHER` | Open a slot (`startsAt`, `durationMinutes`, `note?`; must be future) |
+| GET    | `/meetings/slots`             | `TEACHER` | The teacher's own slots (open/booked/cancelled)                    |
+| DELETE | `/meetings/slots/:id`         | `TEACHER` | Cancel one of the teacher's slots (notifies the booking parent)    |
+| GET    | `/meetings/available`         | `PARENT`  | Open future slots offered by the parent's children's teachers      |
+| GET    | `/meetings/bookings`          | `PARENT`  | The parent's booked meetings                                       |
+| POST   | `/meetings/slots/:id/book`    | `PARENT`  | Book an open slot (`studentId?` must be the parent's child, `note?`) |
+| POST   | `/meetings/slots/:id/cancel`  | `PARENT`  | Cancel the parent's own booking (reopens the slot)                 |
 
 ## Photos & Branding — Module N4b (role `SCHOOL_ADMIN`, tenant-scoped)
 

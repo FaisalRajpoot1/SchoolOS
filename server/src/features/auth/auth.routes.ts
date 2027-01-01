@@ -1,43 +1,68 @@
 import { Router } from 'express';
-import rateLimit from 'express-rate-limit';
 import { validate } from '@/middlewares/validate.middleware';
 import { authenticate } from '@/middlewares/auth.middleware';
+import {
+  accountLimiter,
+  failedLoginAddressLimiter,
+  passwordResetAddressLimiter,
+  signedInCredentialLimiter,
+} from '@/middlewares/rateLimit.middleware';
 import { authController } from './auth.controller';
 import {
   changePasswordSchema,
   forgotPasswordSchema,
   loginSchema,
+  platformForgotPasswordSchema,
+  platformLoginSchema,
   resetPasswordSchema,
   sessionIdParamSchema,
   twoFactorCodeSchema,
   twoFactorDisableSchema,
 } from './auth.validation';
 
-/** Tighter rate limit on credential endpoints to slow brute-force attempts. */
-const authLimiter = rateLimit({
-  windowMs: 15 * 60 * 1000,
-  limit: 20,
-  standardHeaders: 'draft-7',
-  legacyHeaders: false,
-  message: { success: false, message: 'Too many attempts, please try again later' },
-});
+const loginAddressLimiter = failedLoginAddressLimiter();
+const loginAccountLimiter = accountLimiter();
+const resetAddressLimiter = passwordResetAddressLimiter();
+const resetAccountLimiter = accountLimiter();
+const twoFactorLimiter = signedInCredentialLimiter();
 
 const router = Router();
 
 // Public credential endpoints. Account provisioning is admin-driven (see the
 // students/teachers/parents modules), so there is no public self-registration.
-router.post('/login', authLimiter, validate({ body: loginSchema }), authController.login);
+router.post(
+  '/login',
+  loginAddressLimiter,
+  validate({ body: loginSchema }),
+  loginAccountLimiter,
+  authController.login,
+);
+router.post(
+  '/platform/login',
+  loginAddressLimiter,
+  validate({ body: platformLoginSchema }),
+  loginAccountLimiter,
+  authController.login,
+);
 router.post('/refresh', authController.refresh);
 router.post('/logout', authController.logout);
 router.post(
   '/forgot-password',
-  authLimiter,
+  resetAddressLimiter,
   validate({ body: forgotPasswordSchema }),
+  resetAccountLimiter,
+  authController.forgotPassword,
+);
+router.post(
+  '/platform/forgot-password',
+  resetAddressLimiter,
+  validate({ body: platformForgotPasswordSchema }),
+  resetAccountLimiter,
   authController.forgotPassword,
 );
 router.post(
   '/reset-password',
-  authLimiter,
+  resetAddressLimiter,
   validate({ body: resetPasswordSchema }),
   authController.resetPassword,
 );
@@ -62,25 +87,25 @@ router.post('/sessions/revoke-others', authenticate, authController.revokeOtherS
 // Two-factor auth (TOTP). Setup/enable/regenerate are rate-limited like other
 // credential operations.
 router.get('/2fa', authenticate, authController.twoFactorStatus);
-router.post('/2fa/setup', authenticate, authLimiter, authController.twoFactorSetup);
+router.post('/2fa/setup', authenticate, twoFactorLimiter, authController.twoFactorSetup);
 router.post(
   '/2fa/enable',
   authenticate,
-  authLimiter,
+  twoFactorLimiter,
   validate({ body: twoFactorCodeSchema }),
   authController.twoFactorEnable,
 );
 router.post(
   '/2fa/disable',
   authenticate,
-  authLimiter,
+  twoFactorLimiter,
   validate({ body: twoFactorDisableSchema }),
   authController.twoFactorDisable,
 );
 router.post(
   '/2fa/backup-codes',
   authenticate,
-  authLimiter,
+  twoFactorLimiter,
   validate({ body: twoFactorCodeSchema }),
   authController.twoFactorRegenerate,
 );

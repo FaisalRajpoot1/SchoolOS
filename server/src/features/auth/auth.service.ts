@@ -1,8 +1,8 @@
-import type { User } from '@prisma/client';
+import { UserRole, type User } from '@prisma/client';
 import { prisma } from '@/db/prisma';
 import { env } from '@/config/env';
 import { ApiError } from '@/utils/ApiError';
-import { hashPassword, verifyPassword } from '@/utils/password';
+import { DUMMY_HASH, hashPassword, verifyPassword } from '@/utils/password';
 import { signAccessToken } from '@/utils/jwt';
 import { generateRefreshToken, hashToken } from '@/utils/tokens';
 import { PASSWORD_RESET_TTL_MS, REFRESH_TOKEN_TTL_MS } from '@/config/constants';
@@ -14,17 +14,33 @@ import {
   type LockoutPolicy,
 } from './lockout';
 import { twoFactorService } from './twoFactor.service';
-import type { LoginInput } from './auth.validation';
+import type { LoginInput, PlatformLoginInput } from './auth.validation';
 
 const lockoutPolicy = (): LockoutPolicy => ({
   maxAttempts: env.MAX_FAILED_LOGINS,
   lockoutMs: env.LOGIN_LOCKOUT_MINUTES * 60 * 1000,
 });
 
-// A well-formed bcrypt hash that no password matches. Comparing against it keeps
-// the timing of the "no user" and "locked" paths in line with a real check, so
-// they don't become an account-existence oracle.
-const DUMMY_HASH = '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinv';
+/**
+ * Finds a sign-in account by email within one school, or among the platform
+ * owners (who have no school) when `schoolCode` is null.
+ */
+const findAccount = (schoolCode: string | null, email: string) =>
+  prisma.user.findFirst({
+    where:
+      schoolCode === null
+        ? { email, schoolId: null, role: UserRole.SUPER_ADMIN }
+        : { email, school: { slug: schoolCode } },
+    include: { school: { select: { isActive: true } } },
+  });
+
+/** Blocks disabled accounts and everyone in a school that has been switched off. */
+const assertCanSignIn = (user: User & { school: { isActive: boolean } | null }): void => {
+  if (!user.isActive) throw ApiError.forbidden('Account is disabled');
+  if (user.school && !user.school.isActive) {
+    throw ApiError.forbidden('This school is currently switched off. Please contact support.');
+  }
+};
 
 /** Public, safe-to-serialize view of a user. */
 export interface PublicUser {
@@ -110,17 +126,17 @@ const issueTokens = async (user: User, context?: SessionContext): Promise<AuthRe
 };
 
 export const authService = {
-  /** Registers a new user within a school tenant. */
-  /** Authenticates a user with email + password (+ 2FA) scoped to a school. */
+  /**
+   * Authenticates with email + password (+ 2FA), within a school when a school
+   * code is given and as a platform owner otherwise.
+   */
   async login(
-    input: LoginInput,
+    input: LoginInput | PlatformLoginInput,
     context?: SessionContext,
   ): Promise<AuthResult | TwoFactorChallenge> {
     const now = new Date();
     const policy = lockoutPolicy();
-    const user = await prisma.user.findUnique({
-      where: { schoolId_email: { schoolId: input.schoolId, email: input.email } },
-    });
+    const user = await findAccount('schoolCode' in input ? input.schoolCode : null, input.email);
 
     // Reject while locked. Still run a comparison so the response time matches
     // the normal path (the 429 vs 401 status is an accepted enumeration
@@ -144,9 +160,7 @@ export const authService = {
       if (user && user.isActive) await recordLoginFailure(user.id, now, policy);
       throw ApiError.unauthorized('Invalid credentials');
     }
-    if (!user.isActive) {
-      throw ApiError.forbidden('Account is disabled');
-    }
+    assertCanSignIn(user);
 
     // Second factor: password is correct, but a 2FA-enabled account must also
     // present a valid TOTP or single-use backup code.
@@ -178,15 +192,13 @@ export const authService = {
     const tokenHash = hashToken(rawToken);
     const stored = await prisma.refreshToken.findUnique({
       where: { tokenHash },
-      include: { user: true },
+      include: { user: { include: { school: { select: { isActive: true } } } } },
     });
 
     if (!stored || stored.revokedAt || stored.expiresAt < new Date()) {
       throw ApiError.unauthorized('Invalid or expired session');
     }
-    if (!stored.user.isActive) {
-      throw ApiError.forbidden('Account is disabled');
-    }
+    assertCanSignIn(stored.user);
 
     // Single-use rotation: the atomic revoke is the gate, so two concurrent
     // requests with the same token can't both mint a new session — only the
@@ -229,12 +241,10 @@ export const authService = {
    * token and user id, or null when no user matches (caller must not reveal which).
    */
   async requestPasswordReset(
-    schoolId: string,
+    schoolCode: string | null,
     email: string,
-  ): Promise<{ rawToken: string; userId: string } | null> {
-    const user = await prisma.user.findUnique({
-      where: { schoolId_email: { schoolId, email } },
-    });
+  ): Promise<{ rawToken: string; userId: string; schoolId: string | null } | null> {
+    const user = await findAccount(schoolCode, email);
     if (!user || !user.isActive) return null;
 
     const rawToken = generateRefreshToken();
@@ -245,7 +255,7 @@ export const authService = {
         expiresAt: new Date(Date.now() + PASSWORD_RESET_TTL_MS),
       },
     });
-    return { rawToken, userId: user.id };
+    return { rawToken, userId: user.id, schoolId: user.schoolId };
   },
 
   /** Consumes a reset token, sets a new password, and revokes all sessions. */

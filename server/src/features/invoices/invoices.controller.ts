@@ -43,11 +43,6 @@ export const invoicesController = {
     res.status(200).json({ success: true, data: { invoice } });
   }),
 
-  remove: asyncHandler(async (req: Request, res: Response) => {
-    await invoicesService.remove(requireSchoolId(req.user), req.params.id as string);
-    res.status(204).send();
-  }),
-
   addPayment: asyncHandler(async (req: Request, res: Response) => {
     if (!req.user) throw ApiError.unauthorized();
     const invoice = await invoicesService.addPayment(
@@ -59,9 +54,11 @@ export const invoicesController = {
     res.status(201).json({ success: true, data: { invoice } });
   }),
 
-  removePayment: asyncHandler(async (req: Request, res: Response) => {
-    const invoice = await invoicesService.removePayment(
+  voidPayment: asyncHandler(async (req: Request, res: Response) => {
+    if (!req.user) throw ApiError.unauthorized();
+    const invoice = await invoicesService.voidPayment(
       requireSchoolId(req.user),
+      req.user.id,
       req.params.id as string,
       req.params.paymentId as string,
     );

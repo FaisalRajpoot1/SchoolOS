@@ -1,7 +1,7 @@
 import type { CookieOptions, Request, Response } from 'express';
 import { asyncHandler } from '@/utils/asyncHandler';
 import { ApiError } from '@/utils/ApiError';
-import { isProduction } from '@/config/env';
+import { env, isProduction } from '@/config/env';
 import { REFRESH_COOKIE_NAME, REFRESH_TOKEN_TTL_MS } from '@/config/constants';
 import { auditFromRequest, recordAudit } from '@/features/audit/audit.service';
 import { authService, isTwoFactorChallenge, type AuthResult, type SessionContext } from './auth.service';
@@ -109,19 +109,21 @@ export const authController = {
 
   // ---- Password reset ----
   forgotPassword: asyncHandler(async (req: Request, res: Response) => {
-    const result = await authService.requestPasswordReset(req.body.schoolId, req.body.email);
+    const result = await authService.requestPasswordReset(req.body.schoolCode ?? null, req.body.email);
     if (result) {
       await recordAudit('auth.password_reset_requested', auditFromRequest(req, {
         userId: result.userId,
-        schoolId: req.body.schoolId,
+        schoolId: result.schoolId,
       }));
     }
-    // Never reveal whether the account exists. In non-production, return the
-    // token so the flow can be exercised without an email provider wired up.
+    // Never reveal whether the account exists. A developer can opt in
+    // to getting the token back, to try the flow without an email provider.
     res.status(200).json({
       success: true,
       message: 'If an account exists, a reset link has been sent.',
-      ...(isProduction || !result ? {} : { data: { resetToken: result.rawToken } }),
+      ...(env.RETURN_RESET_TOKEN && !isProduction && result
+        ? { data: { resetToken: result.rawToken } }
+        : {}),
     });
   }),
 
