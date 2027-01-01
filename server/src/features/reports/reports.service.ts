@@ -106,6 +106,7 @@ export const reportsService = {
         _sum: { amount: true },
         where: {
           schoolId,
+          voidedAt: null,
           invoice: { status: notCancelled },
           ...(hasRange ? { paidAt: dateWindow } : {}),
         },
@@ -126,7 +127,7 @@ export const reportsService = {
             }),
             prisma.payment.aggregate({
               _sum: { amount: true },
-              where: { schoolId, invoice: { status: notCancelled } },
+              where: { schoolId, voidedAt: null, invoice: { status: notCancelled } },
             }),
           ])
         : null,
@@ -142,7 +143,7 @@ export const reportsService = {
         FROM "invoices" i
         JOIN "students" s ON s.id = i."studentId"
         LEFT JOIN (
-          SELECT "invoiceId", SUM(amount) AS paid FROM "payments" GROUP BY "invoiceId"
+          SELECT "invoiceId", SUM(amount) AS paid FROM "payments" WHERE "voidedAt" IS NULL GROUP BY "invoiceId"
         ) p ON p."invoiceId" = i.id
         WHERE i."schoolId" = ${schoolId} AND i.status <> 'CANCELLED'::"InvoiceStatus"
         GROUP BY i."studentId", s."firstName", s."lastName", s."admissionNo"

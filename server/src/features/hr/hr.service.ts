@@ -1,6 +1,7 @@
 import { type Employee, type LeaveStatus, Prisma, type StaffStatus } from '@prisma/client';
 import { prisma } from '@/db/prisma';
 import { ApiError } from '@/utils/ApiError';
+import { nextNumber } from '@/utils/numberSequence';
 import {
   buildPaginationMeta,
   toPrismaPagination,
@@ -20,11 +21,6 @@ const assertEmployee = async (schoolId: string, id: string): Promise<Employee> =
   return employee;
 };
 
-const nextEmployeeCode = async (schoolId: string): Promise<string> => {
-  const count = await prisma.employee.count({ where: { schoolId } });
-  return `STF-${String(count + 1).padStart(5, '0')}`;
-};
-
 const leaveInclude = {
   employee: { select: { id: true, firstName: true, lastName: true, employeeCode: true } },
 } satisfies Prisma.LeaveRequestInclude;
@@ -32,7 +28,7 @@ const leaveInclude = {
 export const hrService = {
   // ---- Employees ----
   async createEmployee(schoolId: string, input: CreateEmployeeInput): Promise<Employee> {
-    const employeeCode = input.employeeCode ?? (await nextEmployeeCode(schoolId));
+    const employeeCode = input.employeeCode ?? (await nextNumber(prisma, schoolId, 'EMPLOYEE'));
     try {
       return await prisma.employee.create({
         data: {

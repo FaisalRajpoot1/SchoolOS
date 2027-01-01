@@ -1,6 +1,7 @@
 import { Prisma, type Teacher, UserRole } from '@prisma/client';
 import { prisma } from '@/db/prisma';
 import { ApiError } from '@/utils/ApiError';
+import { nextNumber } from '@/utils/numberSequence';
 import { hashPassword } from '@/utils/password';
 import {
   buildPaginationMeta,
@@ -27,15 +28,9 @@ const teacherDetailInclude = {
   },
 } satisfies Prisma.TeacherInclude;
 
-const nextEmployeeNo = async (schoolId: string): Promise<string> => {
-  const count = await prisma.teacher.count({ where: { schoolId } });
-  return `EMP-${String(count + 1).padStart(5, '0')}`;
-};
-
 export const teachersService = {
   /** Creates a teacher record plus its linked TEACHER login account atomically. */
   async create(schoolId: string, input: CreateTeacherInput): Promise<Teacher> {
-    const employeeNo = input.employeeNo ?? (await nextEmployeeNo(schoolId));
     const passwordHash = await hashPassword(input.password);
 
     try {
@@ -55,7 +50,7 @@ export const teachersService = {
           data: {
             schoolId,
             userId: user.id,
-            employeeNo,
+            employeeNo: input.employeeNo ?? (await nextNumber(tx, schoolId, 'TEACHER')),
             firstName: input.firstName,
             lastName: input.lastName,
             email: input.email,

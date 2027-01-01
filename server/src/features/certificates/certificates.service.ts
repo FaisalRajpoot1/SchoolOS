@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 import { prisma } from '@/db/prisma';
 import { ApiError } from '@/utils/ApiError';
+import { nextNumber } from '@/utils/numberSequence';
 import {
   buildPaginationMeta,
   toPrismaPagination,
@@ -15,11 +16,6 @@ import type { CreateCertificateInput, ListCertificatesQuery } from './certificat
 const studentSelect = {
   student: { select: { id: true, firstName: true, lastName: true, admissionNo: true } },
 } satisfies Prisma.CertificateInclude;
-
-const nextSerialNo = async (schoolId: string): Promise<string> => {
-  const count = await prisma.certificate.count({ where: { schoolId } });
-  return `CERT-${String(count + 1).padStart(5, '0')}`;
-};
 
 export const certificatesService = {
   /** Issues a certificate, auto-generating title/body from a template if omitted. */
@@ -50,7 +46,7 @@ export const certificatesService = {
       date,
     };
 
-    const serialNo = await nextSerialNo(schoolId);
+    const serialNo = await nextNumber(prisma, schoolId, 'CERTIFICATE');
     const verificationCode = randomBytes(8).toString('hex');
 
     try {

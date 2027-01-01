@@ -73,7 +73,7 @@ export const insightsService = {
                (SUM(i.total) - SUM(i.discount) + SUM(i."lateFee") - COALESCE(SUM(p.paid), 0))::int AS balance
         FROM "invoices" i
         LEFT JOIN (
-          SELECT "invoiceId", SUM(amount) AS paid FROM "payments" GROUP BY "invoiceId"
+          SELECT "invoiceId", SUM(amount) AS paid FROM "payments" WHERE "voidedAt" IS NULL GROUP BY "invoiceId"
         ) p ON p."invoiceId" = i.id
         WHERE i."schoolId" = ${schoolId} AND i.status <> 'CANCELLED'::"InvoiceStatus"
         GROUP BY i."studentId"

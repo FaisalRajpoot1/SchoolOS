@@ -43,7 +43,7 @@ export const dashboardService = {
       }),
       prisma.payment.aggregate({
         _sum: { amount: true },
-        where: { schoolId, invoice: { status: { not: 'CANCELLED' } } },
+        where: { schoolId, voidedAt: null, invoice: { status: { not: 'CANCELLED' } } },
       }),
       prisma.invoice.groupBy({ by: ['status'], where: { schoolId }, _count: { status: true } }),
       prisma.invoice.findMany({
@@ -169,18 +169,18 @@ export const dashboardService = {
         }),
         prisma.payment.aggregate({
           _sum: { amount: true },
-          where: { schoolId, invoice: { status: notCancelled } },
+          where: { schoolId, voidedAt: null, invoice: { status: notCancelled } },
         }),
         prisma.payment.aggregate({
           _sum: { amount: true },
-          where: { schoolId, paidAt: { gte: monthStart }, invoice: { status: notCancelled } },
+          where: { schoolId, voidedAt: null, paidAt: { gte: monthStart }, invoice: { status: notCancelled } },
         }),
         prisma.invoice.count({
           where: { schoolId, status: { in: ['PENDING', 'PARTIAL'] }, dueDate: { lt: today } },
         }),
         prisma.invoice.groupBy({ by: ['status'], where: { schoolId }, _count: { status: true } }),
         prisma.payment.findMany({
-          where: { schoolId, invoice: { status: notCancelled } },
+          where: { schoolId, voidedAt: null, invoice: { status: notCancelled } },
           orderBy: { paidAt: 'desc' },
           take: 5,
           select: {
