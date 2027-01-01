@@ -1,12 +1,9 @@
 import { useEffect } from 'react';
-import axios from 'axios';
 import { useAppDispatch } from '@/app/hooks';
 import { setAccessToken } from '@/lib/authToken';
-import { registerAuthFailureHandler } from '@/lib/axios';
+import { refreshAccessToken, registerAuthFailureHandler } from '@/lib/axios';
 import { authApi } from './auth.api';
 import { clearCredentials, setBootstrapped, setCredentials } from './authSlice';
-
-const baseURL = import.meta.env.VITE_API_URL;
 
 /**
  * On app load, attempt a silent refresh using the httpOnly cookie to
@@ -26,12 +23,7 @@ export const useAuthBootstrap = (): void => {
 
     const bootstrap = async (): Promise<void> => {
       try {
-        const { data } = await axios.post<{ data: { accessToken: string } }>(
-          `${baseURL}/auth/refresh`,
-          {},
-          { withCredentials: true },
-        );
-        setAccessToken(data.data.accessToken);
+        await refreshAccessToken();
         const user = await authApi.me();
         if (!cancelled) dispatch(setCredentials(user));
       } catch {
