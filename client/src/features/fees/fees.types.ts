@@ -43,6 +43,8 @@ export interface Payment {
   reference: string | null;
   note: string | null;
   paidAt: string;
+  /** Set when the payment was reversed; it then counts as zero. */
+  voidedAt: string | null;
   recordedBy: { id: string; firstName: string; lastName: string } | null;
 }
 

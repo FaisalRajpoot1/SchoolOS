@@ -2,14 +2,13 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { invoicesApi } from '../fees.api';
 import {
   useAddPayment,
   useCancelInvoice,
-  useDeleteInvoice,
   useInvoice,
-  useRemovePayment,
+  useVoidPayment,
 } from '../useFees';
 import { PAYMENT_METHODS, type InvoiceStatus } from '../fees.types';
 import { formatAmount } from '../format';
@@ -39,12 +38,10 @@ type PaymentForm = z.infer<typeof paymentSchema>;
 
 export function InvoiceDetailPage() {
   const { id = '' } = useParams();
-  const navigate = useNavigate();
   const invoice = useInvoice(id);
   const addPayment = useAddPayment(id);
-  const removePayment = useRemovePayment(id);
+  const voidPayment = useVoidPayment(id);
   const cancelInvoice = useCancelInvoice(id);
-  const deleteInvoice = useDeleteInvoice();
 
   const {
     register,
@@ -64,11 +61,6 @@ export function InvoiceDetailPage() {
   });
 
   const [downloading, setDownloading] = useState(false);
-
-  const handleDelete = async (): Promise<void> => {
-    await deleteInvoice.mutateAsync(id);
-    navigate('/fees/invoices', { replace: true });
-  };
 
   const handleDownload = async (): Promise<void> => {
     if (!invoice.data) return;
@@ -115,9 +107,6 @@ export function InvoiceDetailPage() {
               Cancel invoice
             </Button>
           )}
-          <Button variant="danger" onClick={handleDelete} isLoading={deleteInvoice.isPending}>
-            Delete
-          </Button>
         </div>
       </div>
 
@@ -192,19 +181,23 @@ export function InvoiceDetailPage() {
           <ul className="divide-y divide-slate-100">
             {inv.payments.map((p) => (
               <li key={p.id} className="flex items-center justify-between py-2 text-sm">
-                <div>
+                <div className={p.voidedAt ? 'line-through opacity-60' : undefined}>
                   <span className="font-medium tabular-nums">{formatAmount(p.amount)}</span>
                   <span className="ml-2 text-slate-500">{p.method}</span>
                   {p.reference && <span className="ml-2 text-xs text-slate-400">ref: {p.reference}</span>}
                   <span className="ml-2 text-xs text-slate-400">{p.paidAt.slice(0, 10)}</span>
                 </div>
-                <Button
-                  variant="ghost"
-                  isLoading={removePayment.isPending && removePayment.variables === p.id}
-                  onClick={() => removePayment.mutate(p.id)}
-                >
-                  Remove
-                </Button>
+                {p.voidedAt ? (
+                  <span className="text-xs text-slate-500">Voided {p.voidedAt.slice(0, 10)}</span>
+                ) : (
+                  <Button
+                    variant="ghost"
+                    isLoading={voidPayment.isPending && voidPayment.variables === p.id}
+                    onClick={() => voidPayment.mutate(p.id)}
+                  >
+                    Void
+                  </Button>
+                )}
               </li>
             ))}
           </ul>

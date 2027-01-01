@@ -76,8 +76,12 @@ export function StudentDetailPage() {
   });
 
   const handleDelete = async (): Promise<void> => {
-    await deleteStudent.mutateAsync(s.id);
-    navigate('/students', { replace: true });
+    try {
+      await deleteStudent.mutateAsync(s.id);
+      navigate('/students', { replace: true });
+    } catch (err) {
+      toast.error(getApiErrorMessage(err));
+    }
   };
 
   return (
