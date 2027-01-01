@@ -1,0 +1,15 @@
+# Throwaway database for `npm run test:integration`. Data lives in memory only.
+services:
+  test-db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: schoolos_test
+    ports:
+      - '127.0.0.1:55432:5432'
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d schoolos_test']
+      interval: 1s
+      retries: 30

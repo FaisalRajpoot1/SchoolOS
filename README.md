@@ -57,7 +57,8 @@ npm run dev                   # http://localhost:5173
 
 ### Demo accounts
 
-All seeded with password `ChangeMe123!`:
+All seeded with password `ChangeMe123!`. School users sign in at `/login` with the
+school code `demo-school`. The SUPER_ADMIN signs in at `/platform/login`:
 
 | Role         | Email                  |
 | ------------ | ---------------------- |
@@ -94,8 +95,15 @@ cd server && npm test        # run once
 cd server && npm run test:watch
 ```
 
+Integration tests run the real API against a throwaway PostgreSQL database in Docker:
+
+```bash
+cd server && npm run test:db:up && npm run test:integration
+npm run test:db:down         # when finished
+```
+
 GitHub Actions ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs
-typecheck, lint, tests, and build for the server, and lint + build for the
+typecheck, lint, unit and integration tests, and build for the server, and lint + build for the
 client, on every push and pull request to `main`.
 
 ## Documentation
