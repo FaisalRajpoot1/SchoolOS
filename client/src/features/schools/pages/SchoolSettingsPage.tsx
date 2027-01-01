@@ -88,6 +88,9 @@ export function SchoolSettingsPage() {
       <div>
         <h1 className="text-2xl font-bold">School settings</h1>
         <p className="text-slate-500">Manage your school profile, branding, and sessions.</p>
+        <p className="mt-2 text-sm text-slate-600">
+          School code for signing in: <span className="font-mono font-semibold">{school.data?.slug}</span>
+        </p>
       </div>
 
       <Card className="space-y-3">

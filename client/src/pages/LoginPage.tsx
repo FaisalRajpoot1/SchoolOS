@@ -5,7 +5,7 @@ interface LocationState {
   from?: { pathname: string };
 }
 
-export function LoginPage() {
+export function LoginPage({ platform = false }: { platform?: boolean }) {
   const navigate = useNavigate();
   const location = useLocation();
   const from = (location.state as LocationState | null)?.from?.pathname ?? '/dashboard';
@@ -17,9 +17,11 @@ export function LoginPage() {
           <Link to="/" className="text-2xl font-bold">
             School<span className="text-brand-600">OS</span>
           </Link>
-          <p className="text-sm text-slate-500">Sign in to your account</p>
+          <p className="text-sm text-slate-500">
+            {platform ? 'Platform owner sign-in' : 'Sign in to your account'}
+          </p>
         </div>
-        <LoginForm onSuccess={() => navigate(from, { replace: true })} />
+        <LoginForm platform={platform} onSuccess={() => navigate(from, { replace: true })} />
       </div>
     </main>
   );

@@ -21,7 +21,8 @@ export interface AuthUser {
 export interface LoginPayload {
   email: string;
   password: string;
-  schoolId: string;
+  /** Left out when a platform owner signs in. */
+  schoolCode?: string;
   totpCode?: string;
   backupCode?: string;
 }

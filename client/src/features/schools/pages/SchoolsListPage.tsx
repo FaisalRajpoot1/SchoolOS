@@ -31,7 +31,7 @@ export function SchoolsListPage() {
           setSearch(e.target.value);
           setPage(1);
         }}
-        placeholder="Search by name, slug, or email…"
+        placeholder="Search by name, school code, or email…"
         className="w-full max-w-sm rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20"
       />
 
@@ -47,7 +47,7 @@ export function SchoolsListPage() {
             <thead className="border-b border-slate-200 text-xs uppercase text-slate-500">
               <tr>
                 <th className="px-6 py-3">Name</th>
-                <th className="px-6 py-3">Slug</th>
+                <th className="px-6 py-3">School code</th>
                 <th className="px-6 py-3">Status</th>
                 <th className="px-6 py-3 text-right">Actions</th>
               </tr>

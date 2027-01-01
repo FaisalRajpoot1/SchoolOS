@@ -90,6 +90,8 @@ export const router = createBrowserRouter([
   { path: '/', element: <HomePage /> },
   { path: '/login', element: <LoginPage /> },
   { path: '/forgot-password', element: <ForgotPasswordPage /> },
+  { path: '/platform/login', element: <LoginPage key="platform" platform /> },
+  { path: '/platform/forgot-password', element: <ForgotPasswordPage key="platform" platform /> },
   { path: '/reset-password', element: <ResetPasswordPage /> },
   { path: '/verify-certificate/:code', element: <VerifyCertificatePage /> },
   { path: '/apply/:schoolId', element: <ApplyPage /> },
