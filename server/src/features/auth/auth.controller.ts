@@ -109,11 +109,11 @@ export const authController = {
 
   // ---- Password reset ----
   forgotPassword: asyncHandler(async (req: Request, res: Response) => {
-    const result = await authService.requestPasswordReset(req.body.schoolId, req.body.email);
+    const result = await authService.requestPasswordReset(req.body.schoolCode ?? null, req.body.email);
     if (result) {
       await recordAudit('auth.password_reset_requested', auditFromRequest(req, {
         userId: result.userId,
-        schoolId: req.body.schoolId,
+        schoolId: result.schoolId,
       }));
     }
     // Never reveal whether the account exists. In non-production, return the

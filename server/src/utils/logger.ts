@@ -1,5 +1,6 @@
 import { pino } from 'pino';
 import { env, isProduction } from '@/config/env';
+import { redact } from './logRedaction';
 
 /**
  * Structured application logger.
@@ -7,6 +8,7 @@ import { env, isProduction } from '@/config/env';
  */
 export const logger = pino({
   level: env.LOG_LEVEL,
+  redact,
   ...(isProduction
     ? {}
     : {
