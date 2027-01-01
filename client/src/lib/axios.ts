@@ -36,10 +36,7 @@ interface RetriableConfig extends AxiosRequestConfig {
   _retry?: boolean;
 }
 
-// Single-flight refresh so concurrent 401s trigger only one refresh call.
-let refreshPromise: Promise<string> | null = null;
-
-const refreshAccessToken = async (): Promise<string> => {
+const requestNewToken = async (): Promise<string> => {
   // Bare client (no interceptors) to avoid recursive refresh loops.
   const { data } = await axios.post<{ data: { accessToken: string } }>(
     `${baseURL}/auth/refresh`,
@@ -51,20 +48,37 @@ const refreshAccessToken = async (): Promise<string> => {
   return token;
 };
 
+let refreshPromise: Promise<string> | null = null;
+
+/**
+ * Gets a new access token from the refresh cookie. Each cookie works only once,
+ * so callers in this page share one request, and a browser lock makes other tabs
+ * wait for the new cookie. Browsers offer locks only on HTTPS and localhost.
+ */
+export const refreshAccessToken = (): Promise<string> => {
+  if (refreshPromise) return refreshPromise;
+
+  const refresh = async (): Promise<string> =>
+    'locks' in navigator
+      ? await navigator.locks.request('session-refresh', requestNewToken)
+      : await requestNewToken();
+  refreshPromise = refresh().finally(() => {
+    refreshPromise = null;
+  });
+  return refreshPromise;
+};
+
 // On 401, transparently refresh once and replay the original request.
 api.interceptors.response.use(
   (response) => response,
   async (error: AxiosError) => {
     const original = error.config as (RetriableConfig & InternalAxiosRequestConfig) | undefined;
-    const isAuthCall = original?.url?.includes('/auth/refresh') || original?.url?.includes('/auth/login');
+    const isAuthCall = /\/auth\/(refresh|login|platform\/login)$/.test(original?.url ?? '');
 
     if (error.response?.status === 401 && original && !original._retry && !isAuthCall) {
       original._retry = true;
       try {
-        refreshPromise ??= refreshAccessToken().finally(() => {
-          refreshPromise = null;
-        });
-        const token = await refreshPromise;
+        const token = await refreshAccessToken();
         original.headers.Authorization = `Bearer ${token}`;
         return api(original);
       } catch (refreshError) {

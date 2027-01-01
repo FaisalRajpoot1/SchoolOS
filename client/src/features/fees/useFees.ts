@@ -52,14 +52,6 @@ export const useCreateInvoice = () => {
   });
 };
 
-export const useDeleteInvoice = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => invoicesApi.remove(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: invoiceKeys.all }),
-  });
-};
-
 /** Writes the refreshed invoice into the cache after a mutation. */
 const syncDetail = (qc: ReturnType<typeof useQueryClient>) => (invoice: InvoiceDetail) => {
   qc.setQueryData(invoiceKeys.detail(invoice.id), invoice);
@@ -79,10 +71,10 @@ export const useAddPayment = (id: string) => {
   });
 };
 
-export const useRemovePayment = (id: string) => {
+export const useVoidPayment = (id: string) => {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (paymentId: string) => invoicesApi.removePayment(id, paymentId),
+    mutationFn: (paymentId: string) => invoicesApi.voidPayment(id, paymentId),
     onSuccess: syncDetail(qc),
   });
 };

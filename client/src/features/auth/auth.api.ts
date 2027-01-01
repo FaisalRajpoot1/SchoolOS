@@ -17,7 +17,10 @@ export type LoginResult = AuthResponseData | TwoFactorRequired;
 /** Thin API layer for the auth endpoints. */
 export const authApi = {
   async login(payload: LoginPayload): Promise<LoginResult> {
-    const { data } = await api.post<Envelope<LoginResult>>('/auth/login', payload);
+    const { data } = await api.post<Envelope<LoginResult>>(
+      payload.schoolCode ? '/auth/login' : '/auth/platform/login',
+      payload,
+    );
     return data.data;
   },
 
@@ -35,9 +38,9 @@ export const authApi = {
     await api.post('/auth/logout');
   },
 
-  async forgotPassword(payload: { email: string; schoolId: string }): Promise<{ resetToken?: string }> {
+  async forgotPassword(payload: { email: string; schoolCode?: string }): Promise<{ resetToken?: string }> {
     const { data } = await api.post<{ data?: { resetToken?: string } }>(
-      '/auth/forgot-password',
+      payload.schoolCode ? '/auth/forgot-password' : '/auth/platform/forgot-password',
       payload,
     );
     return { resetToken: data.data?.resetToken };

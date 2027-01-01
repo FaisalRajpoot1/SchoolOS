@@ -7,18 +7,28 @@ import { Link } from 'react-router-dom';
 import { useLogin } from '../useAuth';
 import type { LoginPayload } from '../auth.types';
 
-const loginFormSchema = z.object({
-  schoolId: z.string().uuid('Enter a valid school ID'),
+const platformLoginSchema = z.object({
+  schoolCode: z.undefined(),
   email: z.string().email('Enter a valid email'),
   password: z.string().min(1, 'Password is required'),
 });
 
-type LoginFormValues = z.infer<typeof loginFormSchema>;
+const schoolLoginSchema = platformLoginSchema.extend({
+  schoolCode: z.string().trim().min(1, 'Enter your school code'),
+});
+
+type LoginFormValues = z.infer<typeof schoolLoginSchema> | z.infer<typeof platformLoginSchema>;
+
+interface LoginFormProps {
+  /** Platform owners belong to no school, so they aren't asked for a school code. */
+  platform?: boolean;
+  onSuccess?: () => void;
+}
 
 const fieldClass =
   'w-full rounded-lg border border-slate-300 px-3 py-2 text-sm outline-none focus:border-brand-500 focus:ring-2 focus:ring-brand-500/20';
 
-export function LoginForm({ onSuccess }: { onSuccess?: () => void }) {
+export function LoginForm({ platform = false, onSuccess }: LoginFormProps) {
   const login = useLogin();
   const [pending, setPending] = useState<LoginFormValues | null>(null);
   const [code, setCode] = useState('');
@@ -27,7 +37,9 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void }) {
     register,
     handleSubmit,
     formState: { errors, isSubmitting },
-  } = useForm<LoginFormValues>({ resolver: zodResolver(loginFormSchema) });
+  } = useForm<LoginFormValues>({
+    resolver: zodResolver(platform ? platformLoginSchema : schoolLoginSchema),
+  });
 
   const finish = (payload: LoginPayload, result: Awaited<ReturnType<typeof login.mutateAsync>>): void => {
     if ('twoFactorRequired' in result) {
@@ -110,13 +122,21 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void }) {
   // ---- Credentials step ----
   return (
     <form onSubmit={onSubmit} className="space-y-4" noValidate>
-      <div className="space-y-1">
-        <label htmlFor="schoolId" className="text-sm font-medium text-slate-700">
-          School ID
-        </label>
-        <input id="schoolId" className={fieldClass} {...register('schoolId')} />
-        {errors.schoolId && <p className="text-xs text-red-600">{errors.schoolId.message}</p>}
-      </div>
+      {!platform && (
+        <div className="space-y-1">
+          <label htmlFor="schoolCode" className="text-sm font-medium text-slate-700">
+            School code
+          </label>
+          <input
+            id="schoolCode"
+            autoCapitalize="none"
+            autoComplete="organization"
+            className={fieldClass}
+            {...register('schoolCode')}
+          />
+          {errors.schoolCode && <p className="text-xs text-red-600">{errors.schoolCode.message}</p>}
+        </div>
+      )}
 
       <div className="space-y-1">
         <label htmlFor="email" className="text-sm font-medium text-slate-700">
@@ -153,7 +173,10 @@ export function LoginForm({ onSuccess }: { onSuccess?: () => void }) {
       </button>
 
       <p className="text-center text-sm">
-        <Link to="/forgot-password" className="text-brand-600">
+        <Link
+          to={platform ? '/platform/forgot-password' : '/forgot-password'}
+          className="text-brand-600"
+        >
           Forgot password?
         </Link>
       </p>

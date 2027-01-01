@@ -49,9 +49,6 @@ export const invoicesApi = {
     const { data } = await api.post<{ data: { invoice: InvoiceDetail } }>(`/invoices/${id}/cancel`);
     return data.data.invoice;
   },
-  async remove(id: string): Promise<void> {
-    await api.delete(`/invoices/${id}`);
-  },
   async addPayment(id: string, payload: AddPaymentPayload): Promise<InvoiceDetail> {
     const { data } = await api.post<{ data: { invoice: InvoiceDetail } }>(
       `/invoices/${id}/payments`,
@@ -59,7 +56,7 @@ export const invoicesApi = {
     );
     return data.data.invoice;
   },
-  async removePayment(id: string, paymentId: string): Promise<InvoiceDetail> {
+  async voidPayment(id: string, paymentId: string): Promise<InvoiceDetail> {
     const { data } = await api.delete<{ data: { invoice: InvoiceDetail } }>(
       `/invoices/${id}/payments/${paymentId}`,
     );
